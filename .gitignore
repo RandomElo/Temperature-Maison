@@ -70,3 +70,5 @@ Thumbs.db
 # audits et configuration Claude
 audits/
 .claude/
+CLAUDE.md
+CLAUDE.local.md

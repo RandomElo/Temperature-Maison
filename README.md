@@ -14,7 +14,7 @@ Application Android qui affiche la température, l'humidité et la pression de c
 
 ## Technologies
 
-Expo (React Native), react-native-chart-kit et react-native-svg pour les graphiques, react-native-android-widget pour le widget.
+Expo (React Native), react-native-svg pour les graphiques, react-native-gesture-handler pour le glissement, react-native-android-widget pour le widget.
 
 ## Installation
 
@@ -39,6 +39,7 @@ L'APK est produit dans `android/app/build/outputs/apk/release/app-release.apk`.
 ## Structure
 
 - `App.js` : écran principal, cartes et graphiques.
+- `DayChart.js` : courbes d'une journée.
 - `WeekChart.js` : graphique de comparaison sur 7 jours.
 - `api.js` : accès à l'API des capteurs.
 - `widgets/` : widget Android et sa tâche d'actualisation.

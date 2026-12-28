@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
-import Svg, { Line, Path, Circle, Text as SvgText } from 'react-native-svg';
+import React, { useMemo } from 'react';
+import { View, Text } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import useScrub from './useScrub.js';
+import Svg, { Line, Path, Text as SvgText } from 'react-native-svg';
 
 // Une couleur par jour, le plus récent en premier (épais).
 const DAY_COLORS = ['#E4572E', '#F3A712', '#76B041', '#2BB5A5', '#3A86FF', '#8E6CEF', '#D6409F'];
@@ -12,13 +14,9 @@ function dayLabel(d) {
 }
 
 // series : [{ date, values: [24 moyennes horaires ou null] }], du plus ancien au plus récent
-export default function WeekChart({ series, width, colors }) {
-    const [hour, setHour] = useState(null);
-
+function drawCurves(series, width, colors) {
     const all = series.flatMap((s) => s.values).filter((v) => v != null);
-    if (all.length === 0) {
-        return <Text style={{ color: colors.muted, textAlign: 'center', paddingVertical: 30 }}>Aucune donnée</Text>;
-    }
+    if (all.length === 0) return null;
     const yMin = Math.floor(Math.min(...all) - 0.5);
     const yMax = Math.ceil(Math.max(...all) + 0.5);
     const plotW = width - PAD_L - PAD_R;
@@ -26,61 +24,72 @@ export default function WeekChart({ series, width, colors }) {
     const x = (h) => PAD_L + (h * plotW) / 23;
     const y = (v) => PAD_T + plotH * (1 - (v - yMin) / (yMax - yMin));
     const ticks = [0, 1, 2, 3].map((i) => yMin + ((yMax - yMin) * i) / 3);
-
-    const onTouch = (e) => {
-        const h = Math.round(((e.nativeEvent.locationX - PAD_L) * 23) / plotW);
-        setHour(Math.max(0, Math.min(23, h)));
-    };
-
     // Du plus ancien au plus récent : le plus récent est dessiné par-dessus
     const ordered = series.map((s, i) => ({ ...s, color: DAY_COLORS[series.length - 1 - i], recent: i === series.length - 1 }));
+    const svg = (
+        <Svg width={width} height={HEIGHT}>
+            {ticks.map((t, i) => (
+                <React.Fragment key={i}>
+                    <Line x1={PAD_L} x2={width - PAD_R} y1={y(t)} y2={y(t)} stroke={colors.line} strokeWidth="1" />
+                    <SvgText x={PAD_L - 6} y={y(t) + 4} fontSize="11" fill={colors.muted} textAnchor="end">
+                        {`${String(Math.round(t * 10) / 10).replace('.', ',')}°`}
+                    </SvgText>
+                </React.Fragment>
+            ))}
+            {[0, 6, 12, 18, 23].map((h) => (
+                <SvgText key={h} x={x(h)} y={HEIGHT - 6} fontSize="11" fill={colors.muted} textAnchor="middle">
+                    {`${h} h`}
+                </SvgText>
+            ))}
+            {ordered.map((s) => {
+                let d = '';
+                let dots = '';
+                let prev = false;
+                const r = s.recent ? 3 : 2;
+                s.values.forEach((v, h) => {
+                    if (v == null) { prev = false; return; }
+                    d += `${prev ? 'L' : 'M'}${x(h)} ${y(v)} `;
+                    dots += `M${x(h) - r} ${y(v)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+                    prev = true;
+                });
+                return (
+                    <React.Fragment key={s.date.toISOString()}>
+                        <Path d={d} stroke={s.color} strokeWidth={s.recent ? 3 : 1.6} fill="none" strokeLinejoin="round" strokeLinecap="round" opacity={s.recent ? 1 : 0.85} />
+                        <Path d={dots} fill={s.color} />
+                    </React.Fragment>
+                );
+            })}
+        </Svg>
+    );
+    return { svg, ordered, x, y, plotH };
+}
+
+export default React.memo(function WeekChart({ series, width, colors }) {
+    const plotW = width - PAD_L - PAD_R;
+    const [hour, gesture] = useScrub((tx) => Math.max(0, Math.min(23, Math.round(((tx - PAD_L) * 23) / plotW))));
+    // Courbes calculées une seule fois par jeu de données, pas à chaque mouvement du doigt
+    const chart = useMemo(() => drawCurves(series, width, colors), [series, width, colors]);
+
+    if (!chart) {
+        return <Text style={{ color: colors.muted, textAlign: 'center', paddingVertical: 30 }}>Aucune donnée</Text>;
+    }
+    const { svg, ordered, x, y, plotH } = chart;
 
     return (
         <View>
-            <View style={{ width, height: HEIGHT }}>
-                <Svg width={width} height={HEIGHT}>
-                    {ticks.map((t, i) => (
-                        <React.Fragment key={i}>
-                            <Line x1={PAD_L} x2={width - PAD_R} y1={y(t)} y2={y(t)} stroke={colors.line} strokeWidth="1" />
-                            <SvgText x={PAD_L - 6} y={y(t) + 4} fontSize="11" fill={colors.muted} textAnchor="end">
-                                {Math.round(t * 10) / 10}°
-                            </SvgText>
-                        </React.Fragment>
-                    ))}
-                    {[0, 6, 12, 18, 23].map((h) => (
-                        <SvgText key={h} x={x(h)} y={HEIGHT - 6} fontSize="11" fill={colors.muted} textAnchor="middle">
-                            {h} h
-                        </SvgText>
-                    ))}
-
+            <GestureDetector gesture={gesture}>
+                <View style={{ width, height: HEIGHT }} collapsable={false}>
+                    {svg}
                     {hour != null && (
-                        <Line x1={x(hour)} x2={x(hour)} y1={PAD_T} y2={PAD_T + plotH} stroke={colors.muted} strokeWidth="1" strokeDasharray="3,3" />
+                        <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height: HEIGHT }}>
+                            <View style={{ position: 'absolute', left: x(hour), top: PAD_T, width: 1, height: plotH, backgroundColor: colors.muted }} />
+                            {ordered.map((s) => s.values[hour] == null ? null : (
+                                <View key={s.date.toISOString()} style={{ position: 'absolute', left: x(hour) - 5.5, top: y(s.values[hour]) - 5.5, width: 11, height: 11, borderRadius: 6, borderWidth: 2.5, borderColor: s.color, backgroundColor: colors.surface }} />
+                            ))}
+                        </View>
                     )}
-
-                    {ordered.map((s) => {
-                        let d = '';
-                        let prev = false;
-                        s.values.forEach((v, h) => {
-                            if (v == null) { prev = false; return; }
-                            d += `${prev ? 'L' : 'M'}${x(h)} ${y(v)} `;
-                            prev = true;
-                        });
-                        return (
-                            <React.Fragment key={s.date.toISOString()}>
-                                <Path d={d} stroke={s.color} strokeWidth={s.recent ? 3 : 1.6} fill="none" strokeLinejoin="round" strokeLinecap="round" opacity={s.recent ? 1 : 0.85} />
-                                {s.values.map((v, h) => v == null ? null : (
-                                    <Circle key={h} cx={x(h)} cy={y(v)} r={s.recent ? 3 : 2} fill={s.color} />
-                                ))}
-                            </React.Fragment>
-                        );
-                    })}
-
-                    {hour != null && ordered.map((s) => s.values[hour] == null ? null : (
-                        <Circle key={'sel' + s.date.toISOString()} cx={x(hour)} cy={y(s.values[hour])} r="5.5" fill={colors.surface} stroke={s.color} strokeWidth="2.5" />
-                    ))}
-                </Svg>
-                <Pressable onPressIn={onTouch} style={{ position: 'absolute', left: 0, top: 0, width, height: HEIGHT }} />
-            </View>
+                </View>
+            </GestureDetector>
 
             <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 13, marginTop: 8, minHeight: 18 }}>
                 {hour != null ? `${hour} h` : ' '}
@@ -105,4 +114,4 @@ export default function WeekChart({ series, width, colors }) {
             </View>
         </View>
     );
-}
+});

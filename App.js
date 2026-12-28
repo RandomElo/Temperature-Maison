@@ -1,29 +1,28 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import {
     View,
     Text,
-    TextInput,
     StyleSheet,
     ScrollView,
     TouchableOpacity,
-    Dimensions,
+    useWindowDimensions,
     useColorScheme,
     Platform,
     ActivityIndicator,
-    Pressable,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from 'expo-status-bar';
-import Animated, { useAnimatedProps, useDerivedValue } from 'react-native-reanimated';
-import { LineChart } from 'react-native-chart-kit';
-import { G, Line, Circle } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as Network from 'expo-network';
 import { registerWidgetTaskHandler } from 'react-native-android-widget';
 import { widgetTaskHandler } from './widgets/tachePieceWidget.js';
 
 import { fetchData, fetchWeek, getURL } from './api.js';
 import WeekChart from './WeekChart.js';
+import DayChart from './DayChart.js';
+import Skeleton from './Skeleton.js';
 /*
   ---------------------------------------------------------------------------
   Station météo — version React Native / Expo (fichier unique)
@@ -31,7 +30,6 @@ import WeekChart from './WeekChart.js';
   Dépendances à installer dans le projet Expo :
 
     npx expo install react-native-svg
-    npm install react-native-chart-kit
     npx expo install @react-native-community/datetimepicker
 
   Ce fichier peut être utilisé tel quel comme App.js d'un projet Expo vierge
@@ -112,226 +110,38 @@ function fmtTime(d) {
 // ---------------------------------------------------------------
 
 // ---------------------------------------------------------------
-// CALCULS
+// COMPOSANT : Cadran de la température
 // ---------------------------------------------------------------
-function average(arr) {
-    return arr.reduce((a, b) => a + b, 0) / arr.length;
-}
-function minMax(arr) {
-    return { min: Math.min(...arr), max: Math.max(...arr) };
+const ARC = 'M 45.6 154.4 A 77 77 0 1 1 154.4 154.4';
+const ARC_LEN = 77 * 1.5 * Math.PI;
+
+function fr(v, decimals = 1) {
+    return v == null ? '–' : v.toFixed(decimals).replace('.', ',');
 }
 
-// ---------------------------------------------------------------
-// COMPOSANT : Jauge horizontale (température ou humidité)
-// ---------------------------------------------------------------
-function Gauge({ value, range, color, unit, colors }) {
-    const pct = ((value - range.min) / ((range.max - range.min) || 1)) * 100;
+function Dial({ value, range, history, colors }) {
+    const temps = history.map((h) => h.temperature).filter((t) => t != null);
+    const pct = value == null ? 0 : Math.max(0, Math.min(1, (value - range.min) / (range.max - range.min)));
     return (
-        <View style={{ marginTop: 10 }}>
-            <View style={styles.gaugeTicks}>
-                <Text style={[styles.tickText, { color: colors.muted }]}>
-                    {range.min.toFixed(unit === '%' ? 0 : 1)}{unit}
-                </Text>
-                <Text style={[styles.tickText, { color: colors.muted }]}>
-                    {range.max.toFixed(unit === '%' ? 0 : 1)}{unit}
-                </Text>
-            </View>
-            <View style={[styles.track, { backgroundColor: colors.line }]}>
-                <View
-                    style={[
-                        styles.fill,
-                        { width: `${Math.max(0, Math.min(100, pct))}%`, backgroundColor: color, opacity: 0.35 },
-                    ]}
-                />
-                <View
-                    style={[
-                        styles.marker,
-                        { left: `${Math.max(0, Math.min(100, pct))}%`, backgroundColor: color },
-                    ]}
-                />
+        <View style={styles.dial}>
+            <Svg width="100%" height="100%" viewBox="0 0 200 172">
+                <Path d={ARC} fill="none" stroke={colors.line} strokeWidth="12" strokeLinecap="round" />
+                {pct > 0 && (
+                    <Path d={ARC} fill="none" stroke={colors.temp} strokeWidth="12" strokeLinecap="round" strokeDasharray={[pct * ARC_LEN, ARC_LEN]} />
+                )}
+            </Svg>
+            <View style={styles.dialCenter} pointerEvents="none">
+                <Text maxFontSizeMultiplier={1} style={[styles.dialValue, { color: colors.temp }]}>{fr(value)}°</Text>
+                {temps.length > 0 && (
+                    <Text maxFontSizeMultiplier={1} style={[styles.dialRange, { color: colors.muted }]}>
+                        min {fr(Math.min(...temps))}° · max {fr(Math.max(...temps))}°
+                    </Text>
+                )}
             </View>
         </View>
     );
 }
 
-// ---------------------------------------------------------------
-// COMPOSANT : Carte de pièce
-// ---------------------------------------------------------------
-function RoomCard({ room, selected, onPress, colors }) {
-    const temps = room.history.map((h) => h.temperature);
-    const hums = room.history.map((h) => h.humidity);
-    const tRange = minMax(temps);
-    const hRange = minMax(hums);
-    const ageMin = (Date.now() - new Date(room.current.timestamp).getTime()) / 60000;
-    const stale = ageMin > 30;
-
-    return (
-        <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={onPress}
-            style={[
-                styles.roomCard,
-                {
-                    backgroundColor: colors.surface,
-                    borderColor: selected ? colors.temp : 'transparent',
-                },
-            ]}
-        >
-            <View style={styles.roomHead}>
-                <Text style={[styles.roomName, { color: colors.ink }]}>{room.name}</Text>
-                <View style={[styles.dot, { backgroundColor: stale ? colors.warn : colors.good }]} />
-            </View>
-
-            <Text style={[styles.roomTemp, { color: colors.temp }]}>
-                {room.current.temperature.toFixed(1)}
-                <Text style={styles.roomTempUnit}> °C</Text>
-            </Text>
-
-            <Gauge value={room.current.temperature} range={tRange} color={colors.temp} unit="°" colors={colors} />
-
-            <View style={styles.roomHumRow}>
-                <Text style={{ color: colors.muted, fontSize: 12 }}>Humidité</Text>
-                <Text style={{ color: colors.hum, fontWeight: '600', fontSize: 14 }}>
-                    {room.current.humidity}%
-                </Text>
-            </View>
-            <Gauge value={room.current.humidity} range={hRange} color={colors.hum} unit="%" colors={colors} />
-
-            {room.pressure != null && (
-                <View style={[styles.roomHumRow, { marginTop: 8 }]}>
-                    <Text style={{ color: colors.muted, fontSize: 12 }}>Pression</Text>
-                    <Text style={{ color: colors.muted, fontWeight: '600', fontSize: 13 }}>
-                        {room.pressure.toFixed(1)} hPa
-                    </Text>
-                </View>
-            )}
-        </TouchableOpacity>
-    );
-}
-
-// ---------------------------------------------------------------
-// COMPOSANT : Graphique
-// ---------------------------------------------------------------
-const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
-
-function TooltipValue({ state, colors }) {
-    const animatedProps = useAnimatedProps(() => {
-        return {
-            text: `${state.y.temperature.value.value.toFixed(1)}°`,
-        };
-    });
-
-    return (
-        <AnimatedTextInput
-            underlineColorAndroid="transparent"
-            editable={false}
-            value=""
-            animatedProps={animatedProps}
-            style={{
-                color: colors.ink,
-                fontWeight: '600',
-                fontSize: 14,
-                padding: 0,
-                margin: 0,
-                backgroundColor: 'transparent',
-                borderWidth: 0,
-            }}
-        />
-    );
-}
-
-function ChartKit({ type, selectedRoom, colors, screenWidth, tooltip, setTooltip }) {
-    const isTemp = type === "temperature";
-    const lineColor = isTemp ? colors.temp : colors.hum;
-    const unit = isTemp ? "°C" : "%";
-    const width = screenWidth - 50;
-    const active = tooltip && tooltip.type === type ? tooltip : null;
-    const TIP_W = 120;
-    const CHART_H = 170, PAD_TOP = 16, PAD_RIGHT = 64;
-    const values = selectedRoom.history.map((h) => h[type]);
-    const n = values.length;
-    const vMin = Math.min(...values), vMax = Math.max(...values);
-    const scaler = (vMax - vMin) || 1;
-
-    // Position d'un point, même formule que react-native-chart-kit
-    const pointX = (i) => PAD_RIGHT + (i * (width - PAD_RIGHT)) / Math.max(n, 1);
-    const pointY = (v) => ((CHART_H - CHART_H * ((v - vMin) / scaler)) / 4) * 3 + PAD_TOP;
-
-    // Un appui n'importe où sur le graphique choisit le point le plus proche en largeur
-    const onTouch = (e) => {
-        const tx = e.nativeEvent.locationX;
-        let best = 0;
-        for (let i = 1; i < n; i++) {
-            if (Math.abs(pointX(i) - tx) < Math.abs(pointX(best) - tx)) best = i;
-        }
-        const h = selectedRoom.history[best];
-        setTooltip({
-            type,
-            temperature: h.temperature,
-            humidity: h.humidity,
-            heure: fmtTime(new Date(h.timestamp)).replace(":", " h "),
-            x: pointX(best),
-            y: pointY(h[type]),
-        });
-    };
-
-    return <View>
-        <LineChart
-            data={{
-                labels: sampleLabels(selectedRoom.history),
-                datasets: [{ data: selectedRoom.history.map((h) => h[type]) }],
-            }}
-            width={width}
-            height={170}
-            withInnerLines
-            withVerticalLines={false}
-            withOuterLines={false}
-            fromZero={false}
-            segments={3}
-            yAxisSuffix={isTemp ? "°" : "%"}
-            chartConfig={chartConfig(colors, lineColor)}
-            bezier style={styles.chartInner}
-            getDotProps={() => ({
-                r: "0",
-                strokeWidth: "0",
-                fill: "transparent",
-                stroke: "transparent",
-            })}
-            decorator={() => active ? (
-                <G>
-                    <Line x1={active.x} x2={active.x} y1={8} y2={130} stroke={colors.muted} strokeWidth="1" strokeDasharray="3,3" />
-                    <Circle cx={active.x} cy={active.y} r="6" fill={colors.surface} stroke={lineColor} strokeWidth="3" />
-                </G>
-            ) : null}
-        />
-
-        <Pressable
-            onPressIn={onTouch}
-            style={{ position: "absolute", left: 0, top: 0, width, height: CHART_H }}
-        />
-
-        {active && (
-            <View
-                pointerEvents="none"
-                style={{
-                    position: "absolute",
-                    left: Math.max(0, Math.min(width - TIP_W, active.x - TIP_W / 2)),
-                    top: Math.max(0, active.y - 52),
-                    width: TIP_W,
-                    backgroundColor: colors.ink,
-                    paddingVertical: 5,
-                    borderRadius: 8,
-                    alignItems: "center",
-                }}
-            >
-                <Text style={{ color: colors.surface, fontWeight: "700", fontSize: 15 }}>
-                    {Number(isTemp ? active.temperature : active.humidity).toFixed(1).replace(".", ",")} {unit}
-                </Text>
-                <Text style={{ color: colors.surface, opacity: 0.75, fontSize: 11 }}>{active.heure}</Text>
-            </View>
-        )}
-    </View>
-}
 // ---------------------------------------------------------------
 // APPLICATION PRINCIPALE
 // ---------------------------------------------------------------
@@ -348,32 +158,18 @@ export default function App() {
     const [errorMsg, setErrorMsg] = useState(null);
     const [loading, setLoading] = useState(false);
     const intervalRef = useRef(null);
-    const scrollRef = useRef(null);
-    const [tooltip, setTooltip] = useState(null);
+    const dockRef = useRef(null);
+    const dockItems = useRef({});
     const [exterior, setExterior] = useState(null);
     const [mode, setMode] = useState('jour'); // 'jour' | '7j'
+    const { width: screenWidth } = useWindowDimensions();
     const [week, setWeek] = useState(null);
     const [weekLoading, setWeekLoading] = useState(false);
-
-    useEffect(() => {
-        if (!tooltip) return;
-
-        const timer = setTimeout(() => {
-            setTooltip(null);
-        }, 3000);
-
-        return () => clearTimeout(timer);
-    }, [tooltip]);
-
-    useEffect(() => {
-    }, [])
-
 
     const refresh = useCallback(async () => {
         setLoading(true);
         try {
             const data = await fetchData(selectedDate);
-            console.log(data)
             setRooms(data.rooms);
             setExterior(data.exterior);
             setLastSync(new Date());
@@ -431,48 +227,112 @@ export default function App() {
     };
 
     const isToday = isSameDay(selectedDate, startOfDay(new Date()));
-    const selectedRoom =
-        selectedRoomId === 'exterieur'
-            ? (exterior && { id: 'exterieur', name: 'Extérieur', current: exterior.current, history: exterior.history, pressure: null })
-            : (rooms.find((r) => r.id === selectedRoomId) || rooms[0]);
-    const curTemps = rooms.map((r) => r.current.temperature);
-    const curHums = rooms.map((r) => r.current.humidity);
+    const places = useMemo(
+        () => (exterior
+            ? [...rooms, { id: 'exterieur', name: 'Dehors', current: exterior.current, history: exterior.history, pressure: null }]
+            : rooms),
+        [rooms, exterior],
+    );
+    const selectedRoom = places.find((r) => r.id === selectedRoomId) || places[0];
+    const selectedId = selectedRoom && selectedRoom.id;
+    const stale = isToday && selectedRoom && Date.now() - new Date(selectedRoom.current.timestamp).getTime() > 30 * 60000;
 
-    const screenWidth = Dimensions.get('window').width;
+    // Les graphiques suivent après le cadran et la barre, qui réagissent tout de suite
+    const chartRoom = useDeferredValue(selectedRoom);
+    const series = useMemo(() => weekSeries(week, chartRoom), [week, chartRoom]);
+    const chartKey = `${chartRoom && chartRoom.id}-${selectedDate.getTime()}`;
+
+    // La pièce choisie reste visible dans la barre du bas quand celle-ci défile
+    const showSelected = () => {
+        const x = dockItems.current[selectedId];
+        if (x != null) dockRef.current?.scrollTo({ x: Math.max(0, x - screenWidth / 2 + 35), animated: true });
+    };
+    useEffect(showSelected, [selectedId]);
+
+    const select = (id) => {
+        setSelectedRoomId(id);
+    };
+
+    const card = { backgroundColor: colors.surface };
+
     return (
-        <>
+        <GestureHandlerRootView style={styles.safe}>
             <StatusBar style="auto" />
 
-            <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]}>
-                <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 40 }}>
+            <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.bg }]}>
+                {!lastSync && !errorMsg ? (
+                    <Skeleton colors={colors} />
+                ) : (
+                    <>
+                <ScrollView style={styles.safe} contentContainerStyle={styles.content}>
                     {/* En-tête */}
                     <View style={styles.header}>
-                        <View>
-                            <Text style={[styles.h1, { color: colors.ink }]}>Station météo</Text>
+                        <View style={styles.headerText}>
+                            <View style={styles.titleRow}>
+                                <Text style={[styles.h1, { color: colors.ink }]}>{selectedRoom ? selectedRoom.name : 'Station météo'}</Text>
+                                {stale && <View style={[styles.dot, { backgroundColor: colors.warn }]} />}
+                            </View>
                             <Text style={{ color: colors.muted, fontSize: 12 }}>
                                 {errorMsg
                                     ? errorMsg
                                     : lastSync
-                                        ? 'Dernière mise à jour ' + fmtTime(lastSync)
+                                        ? 'Mis à jour à ' + fmtTime(lastSync)
                                         : 'En attente de données…'}
                             </Text>
                         </View>
                         <TouchableOpacity
                             onPress={refresh}
-                            style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.line }]}
+                            accessibilityLabel="Actualiser"
+                            style={[styles.iconBtn, card, { borderColor: colors.line }]}
                         >
                             {loading ? (
                                 <ActivityIndicator size="small" color={colors.muted} />
                             ) : (
-                                <Text style={{ color: colors.muted, fontSize: 30, marginTop: -5 }}>↻</Text>
+                                <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth="2" strokeLinecap="round">
+                                    <Path d="M21 12a9 9 0 1 1-2.6-6.4L21 8" />
+                                    <Path d="M21 3v5h-5" />
+                                </Svg>
                             )}
                         </TouchableOpacity>
                     </View>
 
+                    {selectedRoom ? (
+                        <>
+                            <Dial
+                                value={selectedRoom.current.temperature}
+                                range={{ min: selectedId === 'exterieur' ? -15 : 14, max: selectedId === 'exterieur' ? 40 : 28 }}
+                                history={selectedRoom.history}
+                                colors={colors}
+                            />
+
+                            <View style={styles.vals}>
+                                <View style={[styles.val, card]}>
+                                    <Text style={[styles.valLabel, { color: colors.muted }]}>Humidité</Text>
+                                    <Text numberOfLines={1} style={[styles.valValue, { color: colors.hum }]}>
+                                        {selectedRoom.current.humidity == null ? '–' : Math.round(selectedRoom.current.humidity)} %
+                                    </Text>
+                                </View>
+                                {selectedRoom.pressure != null && (
+                                    <View style={[styles.val, card]}>
+                                        <Text style={[styles.valLabel, { color: colors.muted }]}>Pression</Text>
+                                        <Text numberOfLines={1} style={[styles.valValue, { color: colors.ink }]}>
+                                            {fr(selectedRoom.pressure)} hPa
+                                        </Text>
+                                    </View>
+                                )}
+                            </View>
+                        </>
+                    ) : (
+                        <Text style={{ textAlign: 'center', color: colors.muted, marginVertical: 40 }}>
+                            {errorMsg ? errorMsg : 'Aucune donnée.'}
+                        </Text>
+                    )}
+
                     {/* Navigation par jour */}
-                    <View style={[styles.dateNav, { backgroundColor: colors.surface, shadowColor: '#000' }]}>
+                    <View style={[styles.dateNav, card]}>
                         <TouchableOpacity
                             onPress={goPrevDay}
+                            accessibilityLabel="Jour précédent"
                             style={[styles.navArrow, { backgroundColor: colors.surface2, borderColor: colors.line }]}
                         >
                             <Text style={{ color: colors.ink, fontSize: 18 }}>‹</Text>
@@ -485,6 +345,7 @@ export default function App() {
                         <TouchableOpacity
                             onPress={goNextDay}
                             disabled={isToday}
+                            accessibilityLabel="Jour suivant"
                             style={[
                                 styles.navArrow,
                                 { backgroundColor: colors.surface2, borderColor: colors.line, opacity: isToday ? 0.3 : 1 },
@@ -504,91 +365,14 @@ export default function App() {
                         />
                     )}
 
-                    {/* Cartes résumé */}
-                    <View style={styles.summaryRow}>
-                        <View style={[styles.summaryCard, { backgroundColor: colors.surface }]}>
-                            <Text style={[styles.summaryLabel, { color: colors.muted }]}><Text style={{ fontSize: 15 }}>🌡️</Text> MOY.</Text>
-                            <Text style={[styles.summaryValue, { color: colors.temp }]}>
-                                {curTemps.length ? average(curTemps).toFixed(1) + '°' : '–'}
-                            </Text>
-                        </View>
-                        <View style={[styles.summaryCard, { backgroundColor: colors.surface }]}>
-                            <Text style={[styles.summaryLabel, { color: colors.muted }]}><Text style={{ fontSize: 15 }}>💧</Text> MOY. </Text>
-                            <Text style={[styles.summaryValue, { color: colors.hum }]}>
-                                {curHums.length ? Math.round(average(curHums)) + '%' : '–'}
-                            </Text>
-                        </View>
-                        <TouchableOpacity
-                            style={[styles.summaryCard, {
-                                backgroundColor: colors.surface, borderWidth: 2, borderColor: selectedRoomId === 'exterieur' ? colors.temp : 'transparent'
-                            }]}
-                            onPress={() => {
-                                setTooltip(false)
-                                setSelectedRoomId('exterieur')
-                            }}
-                        >
-                            <Text style={[styles.summaryLabel, { color: colors.muted }]}><Text style={{ fontSize: 15 }}>🌡️</Text> EXT.</Text>
-                            <Text style={[styles.summaryValue, { color: colors.temp }]}>
-                                {exterior ? exterior.current.temperature.toFixed(1) : '--'}°
-                            </Text>
-                        </TouchableOpacity>
-                    </View>
-
-                    {/* Grille des pièces */}
-                    {rooms.length === 0 ? (
-                        <Text style={{ textAlign: 'center', color: colors.muted, marginTop: 40 }}>
-                            {errorMsg ? errorMsg : 'Aucune donnée.'}
-                        </Text>
-                    ) : (
-                        <View style={styles.roomsGrid}>
-                            {rooms.map((r) => (
-                                <RoomCard
-                                    key={r.id}
-                                    room={r}
-                                    selected={r.id === selectedRoomId}
-                                    onPress={() => {
-                                        setTooltip(false)
-                                        setSelectedRoomId(r.id)
-                                    }}
-                                    colors={colors}
-                                />
-                            ))}
-                        </View>
-                    )}
-
-                    {/* Graphique de la pièce sélectionnée */}
-                    {selectedRoom && (
-                        <View style={styles.chartSection}>
-                            <Text style={[styles.chartTitle, { color: colors.ink }]}>{selectedRoom.name ? selectedRoom.name : "Temperature extérieure"}</Text>
-
-                            <View style={styles.statRow}>
-                                {(() => {
-                                    const temps = selectedRoom.history.map((h) => h.temperature);
-                                    return (
-                                        <>
-                                            <View style={[styles.statBox, { backgroundColor: colors.surface }]}>
-                                                <Text style={[styles.statLabel, { color: colors.muted }]}>MIN</Text>
-                                                <Text style={[styles.statValue, { color: colors.ink }]}>{Math.min(...temps).toFixed(1)}°</Text>
-                                            </View>
-                                            <View style={[styles.statBox, { backgroundColor: colors.surface }]}>
-                                                <Text style={[styles.statLabel, { color: colors.muted }]}>MOY</Text>
-                                                <Text style={[styles.statValue, { color: colors.ink }]}>{average(temps).toFixed(1)}°</Text>
-                                            </View>
-                                            <View style={[styles.statBox, { backgroundColor: colors.surface }]}>
-                                                <Text style={[styles.statLabel, { color: colors.muted }]}>MAX</Text>
-                                                <Text style={[styles.statValue, { color: colors.ink }]}>{Math.max(...temps).toFixed(1)}°</Text>
-                                            </View>
-                                        </>
-                                    );
-                                })()}
-                            </View>
-
+                    {/* Graphiques de la pièce choisie */}
+                    {chartRoom && (
                             <View style={[styles.chartBox, { backgroundColor: colors.surface }]}>
                                 <View style={[styles.modeRow, { backgroundColor: colors.surface2 }]}>
                                     {[['jour', 'Jour'], ['7j', '7 jours']].map(([k, label]) => (
                                         <TouchableOpacity
                                             key={k}
-                                            onPress={() => { setTooltip(null); setMode(k); }}
+                                            onPress={() => { setMode(k); }}
                                             style={[styles.modeBtn, mode === k && { backgroundColor: colors.surface }]}
                                         >
                                             <Text style={{ color: mode === k ? colors.ink : colors.muted, fontWeight: '600', fontSize: 13 }}>{label}</Text>
@@ -605,7 +389,8 @@ export default function App() {
                                             <ActivityIndicator style={{ paddingVertical: 60 }} color={colors.muted} />
                                         ) : (
                                             <WeekChart
-                                                series={weekSeries(week, selectedRoom)}
+                                                key={chartKey}
+                                                series={series}
                                                 width={screenWidth - 60}
                                                 colors={colors}
                                             />
@@ -613,35 +398,52 @@ export default function App() {
                                     </>
                                 ) : (
                                     <>
-                                <View>
                                         <Text style={{ color: colors.temp, fontSize: 11, fontWeight: '600', marginBottom: 4 }}>
                                             Température (°C)
                                         </Text>
-                                    </View>
-                                    <View style={{
-                                        position: "relative",
-                                        left: -12.5
-                                    }}>
-                                        <ChartKit type="temperature" selectedRoom={selectedRoom} colors={colors} screenWidth={screenWidth} tooltip={tooltip} setTooltip={setTooltip} />
-                                    </View>
-
-
-                                    <Text style={{ color: colors.hum, fontSize: 11, fontWeight: '600', marginTop: 15, marginBottom: 4 }}>
-                                        Humidité (%)
-                                    </Text>
-                                    <View style={{
-                                        position: "relative",
-                                        left: -12.5
-                                    }}>
-                                        <ChartKit type="humidity" selectedRoom={selectedRoom} colors={colors} screenWidth={screenWidth} tooltip={tooltip} setTooltip={setTooltip} />
-                                    </View>
+                                        <DayChart key={'t' + chartKey} history={chartRoom.history} field="temperature" unit="°C" color={colors.temp} width={screenWidth - 60} colors={colors} />
+                                        <Text style={{ color: colors.hum, fontSize: 11, fontWeight: '600', marginTop: 15, marginBottom: 4 }}>
+                                            Humidité (%)
+                                        </Text>
+                                        <DayChart key={'h' + chartKey} history={chartRoom.history} field="humidity" unit="%" color={colors.hum} width={screenWidth - 60} colors={colors} />
                                     </>
                                 )}
                             </View>
-                        </View>
                     )}
                 </ScrollView>
-            </SafeAreaView ></>
+
+                {places.length > 0 && (
+                    <SafeAreaView edges={['bottom']} style={[styles.dockWrap, card, { borderColor: colors.line }]}>
+                        <ScrollView ref={dockRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dock}>
+                            {places.map((p) => {
+                                const on = p.id === selectedId;
+                                return (
+                                    <TouchableOpacity
+                                        key={p.id}
+                                        onPress={() => select(p.id)}
+                                        onLayout={(e) => {
+                                            dockItems.current[p.id] = e.nativeEvent.layout.x;
+                                            if (on) showSelected();
+                                        }}
+                                        accessibilityState={{ selected: on }}
+                                        style={[styles.dockItem, on && { backgroundColor: colors.temp }]}
+                                    >
+                                        <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.dockName, { color: on ? colors.surface : colors.muted }]}>
+                                            {p.name}
+                                        </Text>
+                                        <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.dockTemp, { color: on ? colors.surface : colors.ink }]}>
+                                            {fr(p.current.temperature)}°
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </ScrollView>
+                    </SafeAreaView>
+                )}
+                    </>
+                )}
+            </SafeAreaView>
+        </GestureHandlerRootView>
     );
 }
 
@@ -670,207 +472,33 @@ function weekSeries(week, room) {
     });
 }
 
-// Sous-échantillonne les labels d'heure pour ne pas surcharger l'axe X
-function sampleLabels(history) {
-    const max = 4;
-    const step = Math.max(1, Math.floor(history.length / max));
-    return history.map((h, i) => (i % step === 0 ? fmtTime(new Date(h.timestamp)) : ''));
-}
-
-function chartConfig(colors, lineColor) {
-    return {
-        backgroundGradientFrom: colors.surface,
-        backgroundGradientTo: colors.surface,
-        decimalPlaces: 1,
-
-        color: () => lineColor,
-        labelColor: () => colors.muted,
-
-        propsForBackgroundLines: { stroke: colors.line, strokeDasharray: '' },
-        propsForLabels: { fontSize: 11 },
-        fillShadowGradientFrom: lineColor,
-        fillShadowGradientFromOpacity: 0.18,
-        fillShadowGradientTo: colors.surface,
-        fillShadowGradientToOpacity: 0,
-        propsForDots: { r: '0' },
-    };
-}
-
 // ---------------------------------------------------------------
 // STYLES
 // ---------------------------------------------------------------
 const styles = StyleSheet.create({
     safe: { flex: 1 },
-    header: {
-        paddingHorizontal: 18,
-        paddingTop: 12,
-        paddingBottom: 14,
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-    },
-    h1: {
-        fontSize: 22,
-        fontWeight: '700',
-        marginBottom: 2
-    },
-    iconBtn: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
-        borderWidth: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    dateNav: {
-        marginHorizontal: 18,
-        marginBottom: 14,
-        flexDirection: 'row',
-        alignItems: 'center',
-        borderRadius: 14,
-        padding: 8,
-        elevation: 2,
-        shadowOpacity: 0.08,
-        shadowRadius: 6,
-        shadowOffset: {
-            width: 0,
-            height: 2
-        },
-    },
-    navArrow: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        borderWidth: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    dateLabel: {
-        fontWeight: '600',
-        fontSize: 14
-    },
-    summaryRow: {
-        flexDirection: 'row',
-        marginHorizontal: 18,
-        marginBottom: 14,
-        gap: 10
-    },
-    summaryCard: {
-        flex: 1,
+    content: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 20 },
+    header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+    headerText: { flex: 1 },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    h1: { fontSize: 22, fontWeight: '700', marginBottom: 2 },
+    iconBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+    dial: { width: 230, height: 198, alignSelf: 'center', marginTop: 6 },
+    dialCenter: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+    dialValue: { fontSize: 56, fontWeight: '600', letterSpacing: -2 },
+    dialRange: { fontSize: 12, marginTop: 4 },
+    vals: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+    val: { flex: 1, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 10, elevation: 1 },
+    valLabel: { fontSize: 12 },
+    valValue: { fontSize: 22, fontWeight: '600' },
+    dateNav: { marginBottom: 12, flexDirection: 'row', alignItems: 'center', borderRadius: 14, padding: 8, elevation: 1 },
+    navArrow: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    dateLabel: { fontWeight: '600', fontSize: 14 },
+    chartBox: {
         borderRadius: 18,
         padding: 12,
         elevation: 2
-    },
-    summaryLabel: {
-        fontSize: 12,
-        letterSpacing: 0.5
-    },
-    summaryValue: {
-        fontSize: 26,
-        fontWeight: '600',
-        marginTop: 2
-    },
-    roomsGrid: {
-        marginHorizontal: 18,
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 10,
-        justifyContent: 'space-between',
-    },
-    roomCard: {
-        width: '48%',
-        borderRadius: 18,
-        padding: 14,
-        marginBottom: 10,
-        borderWidth: 2,
-        elevation: 2,
-    },
-    roomHead: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: 8
-    },
-    roomName: {
-        fontWeight: '600',
-        fontSize: 13
-    },
-    dot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4
-    },
-    roomTemp: {
-        fontSize: 26,
-        fontWeight: '600'
-    },
-    roomTempUnit: {
-        fontSize: 14,
-        fontWeight: '500'
-    },
-    gaugeTicks: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 3
-    },
-    tickText: {
-        fontSize: 10
-    },
-    track: {
-        height: 5,
-        borderRadius: 3,
-        position: 'relative'
-    },
-    fill: {
-        position: 'absolute',
-        top: 0,
-        bottom: 0,
-        left: 0,
-        borderRadius: 3
-    },
-    marker: {
-        position: 'absolute',
-        top: -3,
-        width: 3,
-        height: 11,
-        borderRadius: 2,
-        marginLeft: -1.5
-    },
-    roomHumRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginTop: 12
-    },
-    chartSection: {
-        marginHorizontal: 18,
-        marginTop: 10
-    },
-    chartTitle: {
-        fontSize: 16,
-        fontWeight: '600',
-        marginBottom: 10
-    },
-    statRow: {
-        flexDirection: 'row',
-        gap: 10,
-        marginBottom: 14
-    },
-    statBox: {
-        flex: 1,
-        borderRadius: 14,
-        padding: 10,
-        alignItems: 'center',
-        elevation: 2
-    },
-    statLabel: {
-        fontSize: 16,
-        textTransform: 'uppercase'
-    },
-    statValue: {
-        fontWeight: '600',
-        marginTop: 2,
-        fontSize: 20
     },
     modeRow: {
         flexDirection: 'row',
@@ -884,13 +512,9 @@ const styles = StyleSheet.create({
         paddingVertical: 7,
         borderRadius: 8
     },
-    chartBox: {
-        borderRadius: 18,
-        padding: 12,
-        elevation: 2
-    },
-    chartInner: {
-        borderRadius: 12,
-        marginVertical: 4
-    },
+    dockWrap: { borderTopWidth: 1 },
+    dock: { flexGrow: 1, gap: 4, paddingHorizontal: 8, paddingVertical: 8 },
+    dockItem: { flexGrow: 1, minWidth: 62, minHeight: 58, paddingHorizontal: 4, borderRadius: 14, alignItems: 'center', justifyContent: 'center', gap: 2 },
+    dockName: { fontSize: 12 },
+    dockTemp: { fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });
