@@ -8,7 +8,7 @@ it('index.ts enregistre l’application, le handler et l’écran de configurati
     const { widgetTaskHandler } = require('../src/widgets/tachePieceWidget');
     const lib = require('react-native-android-widget');
     expect(registerRootComponent).toHaveBeenCalledWith(App);
-    expect(lib.registerWidgetTaskHandler).toHaveBeenLastCalledWith(widgetTaskHandler);
+    expect(lib.registerWidgetTaskHandler.mock.calls).toEqual([[widgetTaskHandler]]);
     expect(lib.registerWidgetConfigurationScreen).toHaveBeenCalledWith(require('../src/widgets/PieceWidgetConfig').WidgetConfigScreen);
 });
 
@@ -20,6 +20,18 @@ describe('configuration de l’application', () => {
         expect(config.android.package).toBe('fr.eloi.bienfaisance');
         const [, { widgets }] = config.plugins.find((p) => p[0] === 'react-native-android-widget');
         expect(widgets.map((w) => w.name)).toEqual(['PieceWidget']);
+    });
+
+    it('n’autorise le HTTP en clair que vers le domaine home', () => {
+        expect(config.plugins).toContain('./plugins/securite-reseau');
+        expect(JSON.stringify(config.plugins)).not.toContain('usesCleartextTraffic');
+        const { RELEASE } = require('../plugins/securite-reseau');
+        expect(RELEASE).toContain('<base-config cleartextTrafficPermitted="false" />');
+        expect(RELEASE.match(/<domain [^>]*>[^<]*<\/domain>/g)).toEqual(['<domain includeSubdomains="true">home</domain>']);
+    });
+
+    it('désactive la sauvegarde Android des données', () => {
+        expect(config.android.allowBackup).toBe(false);
     });
 
     it('garde les réglages du widget', () => {
@@ -52,5 +64,3 @@ describe('configuration de l’application', () => {
         });
     });
 });
-
-test.todo('registerWidgetTaskHandler n’est appelé qu’une fois (App.js et index.ts l’appellent tous les deux)');

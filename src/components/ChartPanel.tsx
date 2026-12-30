@@ -1,5 +1,6 @@
 import React, { useDeferredValue, useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { CHART_SIDE_MARGIN } from '../constantes';
 import DayChart from './DayChart';
 import WeekChart from './WeekChart';
 import { weekSeries } from '../utils/weather';
@@ -47,7 +48,7 @@ export default function ChartPanel({ room, date, mode, onMode, week, weekLoading
                     {weekLoading && !week ? (
                         <ActivityIndicator style={{ paddingVertical: 60 }} color={colors.muted} />
                     ) : (
-                        <WeekChart key={chartKey} series={series} width={screenWidth - 60} colors={colors} />
+                        <WeekChart key={chartKey} series={series} width={screenWidth - CHART_SIDE_MARGIN} colors={colors} />
                     )}
                 </>
             ) : (
@@ -55,11 +56,11 @@ export default function ChartPanel({ room, date, mode, onMode, week, weekLoading
                     <Text style={{ color: colors.temp, fontSize: 11, fontWeight: '600', marginBottom: 4 }}>
                         Température (°C)
                     </Text>
-                    <DayChart key={'t' + chartKey} history={chartRoom.history} field="temperature" unit="°C" color={colors.temp} width={screenWidth - 60} colors={colors} />
+                    <DayChart key={'t' + chartKey} history={chartRoom.history} field="temperature" unit="°C" color={colors.temp} width={screenWidth - CHART_SIDE_MARGIN} colors={colors} />
                     <Text style={{ color: colors.hum, fontSize: 11, fontWeight: '600', marginTop: 15, marginBottom: 4 }}>
                         Humidité (%)
                     </Text>
-                    <DayChart key={'h' + chartKey} history={chartRoom.history} field="humidity" unit="%" color={colors.hum} width={screenWidth - 60} colors={colors} />
+                    <DayChart key={'h' + chartKey} history={chartRoom.history} field="humidity" unit="%" color={colors.hum} width={screenWidth - CHART_SIDE_MARGIN} colors={colors} />
                 </>
             )}
         </View>

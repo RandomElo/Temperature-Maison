@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import Svg, { Path } from 'react-native-svg';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { DIAL_RANGES, STALE_AFTER_MS } from '../constantes';
 import ChartPanel, { type Mode } from '../components/ChartPanel';
 import DateNav from '../components/DateNav';
 import Dial from '../components/Dial';
@@ -45,7 +46,7 @@ export default function HomeScreen() {
     );
     const selectedRoom = places.find((r) => r.id === selectedRoomId) || places[0];
     const selectedId = selectedRoom && selectedRoom.id;
-    const stale = isToday && selectedRoom && Date.now() - new Date(selectedRoom.current.timestamp).getTime() > 30 * 60000;
+    const stale = isToday && selectedRoom && Date.now() - new Date(selectedRoom.current.timestamp).getTime() > STALE_AFTER_MS;
 
     const card = { backgroundColor: colors.surface };
 
@@ -94,7 +95,7 @@ export default function HomeScreen() {
                                 <>
                                     <Dial
                                         value={selectedRoom.current.temperature}
-                                        range={{ min: selectedId === 'exterieur' ? -15 : 14, max: selectedId === 'exterieur' ? 40 : 28 }}
+                                        range={DIAL_RANGES[selectedId === 'exterieur' ? 'exterieur' : 'piece']}
                                         history={selectedRoom.history}
                                         colors={colors}
                                     />

@@ -7,8 +7,6 @@
     "@react-native-community/datetimepicker": "9.1.0",
     "expo": "~57.0.34",
     "expo-background-task": "~57.0",
-    "expo-build-properties": "~57.0.24",
-    "expo-network": "~57.0.3",
     "expo-splash-screen": "~57.0.12",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",

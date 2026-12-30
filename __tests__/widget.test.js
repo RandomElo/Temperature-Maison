@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { widgetTaskHandler } from '../src/widgets/tachePieceWidget';
 import { PieceWidget } from '../src/widgets/PieceWidget';
 import { WidgetConfigScreen } from '../src/widgets/PieceWidgetConfig';
-import { capteur, reponse, reponseHttp, fauxServeur } from '../test/fixtures';
+import { capteur, chambre, reponse, reponseHttp, fauxServeur } from '../test/fixtures';
 
 const cle = (id) => `widget:${id}:roomId`;
 const lancer = async (widgetAction, extra = {}) => {
@@ -74,8 +74,17 @@ describe('widgetTaskHandler', () => {
         expect(await lancer('AUTRE')).not.toHaveBeenCalled();
     });
 
-    test.todo('les anciens ids enregistrés (salon-0, chambre-est-1) sont convertis vers le nouveau format sans reconfigurer le widget (BF3)');
-    test.todo('une pièce déjà choisie reste trouvée après réordonnancement des capteurs (C1, BF3)');
+    it('convertit les anciens ids enregistrés sans reconfigurer le widget', async () => {
+        await AsyncStorage.setItem(cle(12), 'chambre-est-1');
+        expect(props(await lancer('WIDGET_UPDATE')).roomName).toBe('Chambre Est');
+        expect(AsyncStorage.__store.get(cle(12))).toBe('chambre-est');
+    });
+
+    it('retrouve la pièce choisie après réordonnancement des capteurs', async () => {
+        await AsyncStorage.setItem(cle(12), 'salon');
+        fauxServeur(() => reponse([chambre(), capteur()]));
+        expect(props(await lancer('WIDGET_UPDATE')).roomName).toBe('Salon');
+    });
 });
 
 describe('PieceWidget', () => {
@@ -141,7 +150,7 @@ describe('écran de configuration', () => {
     it('enregistre la pièce, dessine le widget et valide, puis le handler la retrouve', async () => {
         const { renderWidget, setResult } = await monter();
         await act(async () => { fireEvent.press(screen.getByText('Chambre Est')); });
-        expect(AsyncStorage.__store.get(cle(12))).toBe('chambre-est-1');
+        expect(AsyncStorage.__store.get(cle(12))).toBe('chambre-est');
         expect(props(renderWidget)).toMatchObject({ roomName: 'Chambre Est', temperature: 18.5, humidity: 58 });
         expect(setResult).toHaveBeenCalledWith('ok');
         expect(props(await lancer('WIDGET_UPDATE')).roomName).toBe('Chambre Est');

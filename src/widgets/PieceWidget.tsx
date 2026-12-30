@@ -2,13 +2,11 @@
 
 import React from 'react';
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
+import type { ColorProp } from 'react-native-android-widget/lib/typescript/widgets/utils/style.props';
+import { PALETTES } from '../theme/palettes';
 
-const PALETTES = {
-    light: { bg: '#FFFFFF', ink: '#16201D', muted: '#5B6B65', line: '#D9E0DD', temp: '#C24E22', hum: '#1E7A8C' },
-    dark: { bg: '#161F1C', ink: '#E7EDE9', muted: '#8CA098', line: '#28332F', temp: '#F0824A', hum: '#54C6DA' },
-} as const;
 
-type Props = { roomName: string; temperature: number | null; humidity: number | null; theme?: keyof typeof PALETTES; lastUpdate?: Date };
+type Props = { roomName: string; temperature: number | null; humidity: number | null; theme?: 'light' | 'dark'; lastUpdate?: Date };
 
 function formatTime(date?: Date) {
     const d = date ? new Date(date) : new Date();
@@ -18,14 +16,14 @@ function formatTime(date?: Date) {
 }
 
 export function PieceWidget({ roomName, temperature, humidity, theme = 'light', lastUpdate }: Props) {
-    const p = PALETTES[theme];
+    const p = PALETTES[theme] as Record<keyof typeof PALETTES.light, ColorProp>;
 
     return (
         <FlexWidget
             style={{
                 height: 'match_parent',
                 width: 'match_parent',
-                backgroundColor: p.bg,
+                backgroundColor: p.surface,
                 borderRadius: 16,
                 padding: 10,
                 flexDirection: 'column',

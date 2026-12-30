@@ -32,6 +32,13 @@ describe('useScrub', () => {
     });
 });
 
+it('useScrub garde les mêmes gestes pendant le glissement', () => {
+    const { result } = renderHook(() => useScrub((x) => x));
+    const geste = result.current[1];
+    act(() => geste.toGestureArray().at(-1).handlers.onEnd({ x: 4 }));
+    expect(result.current[1]).toBe(geste);
+});
+
 describe('DayChart', () => {
     const rendre = (history) => render(
         <DayChart history={history} field="temperature" unit="°C" color="#f00" width={340} colors={colors} />,

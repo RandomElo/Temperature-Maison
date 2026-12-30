@@ -1,6 +1,11 @@
-import { registerWidgetTaskHandler } from 'react-native-android-widget';
-import { widgetTaskHandler } from './src/widgets/tachePieceWidget';
+import React from 'react';
+import ErrorBoundary from './src/components/ErrorBoundary';
+import HomeScreen from './src/screens/HomeScreen';
 
-registerWidgetTaskHandler(widgetTaskHandler);
-
-export { default } from './src/screens/HomeScreen';
+export default function App() {
+    return (
+        <ErrorBoundary>
+            <HomeScreen />
+        </ErrorBoundary>
+    );
+}

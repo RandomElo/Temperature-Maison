@@ -9,6 +9,7 @@
         "platforms": ["android"],
         "android": {
             "package": "fr.eloi.bienfaisance",
+            "allowBackup": false,
             "adaptiveIcon": {
                 "foregroundImage": "./assets/nuageux.png",
                 "backgroundColor": "#ffffff"
@@ -23,14 +24,7 @@
                     "backgroundColor": "#000000"
                 }
             ],
-            [
-                "expo-build-properties",
-                {
-                    "android": {
-                        "usesCleartextTraffic": true
-                    }
-                }
-            ],
+            "./plugins/securite-reseau",
             [
                 "react-native-android-widget",
                 {

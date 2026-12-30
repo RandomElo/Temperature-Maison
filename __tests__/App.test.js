@@ -1,9 +1,10 @@
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, AppState } from 'react-native';
 import useColorScheme from 'react-native/Libraries/Utilities/useColorScheme';
 import { Path } from 'react-native-svg';
 import App from '../App';
+import * as api from '../src/services/api';
 import DayChart from '../src/components/DayChart';
 import { capteur, chambre, reponse, serie, fauxServeur, reponseHttp, datesDemandees } from '../test/fixtures';
 
@@ -22,6 +23,19 @@ const appuyer = async (cible) => {
 // Le nom d'une pièce figure dans la barre du bas et, pour la pièce choisie, dans le titre.
 const dansLaBarre = (nom) => screen.getAllByText(nom).at(-1);
 const titreEst = (nom) => expect(screen.getAllByText(nom)).toHaveLength(2);
+
+// Simule les passages au premier et à l'arrière-plan.
+const ecouterEtat = () => {
+    const ecouteurs = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_, f) => {
+        ecouteurs.push(f);
+        return { remove: () => ecouteurs.splice(ecouteurs.indexOf(f), 1) };
+    });
+    return async (etat) => {
+        await act(async () => { [...ecouteurs].forEach((f) => f(etat)); });
+        await vider();
+    };
+};
 
 beforeEach(() => {
     useColorScheme.mockReturnValue('light');
@@ -113,7 +127,11 @@ describe('états', () => {
         expect(screen.getAllByText(/Impossible de se connecter au serveur/).length).toBeGreaterThan(0);
     });
 
-    test.todo('« Network request failed » (erreur réelle de React Native) annonce un serveur injoignable (m3)');
+    it('reconnaît « Network request failed » comme un serveur injoignable', async () => {
+        global.fetch = jest.fn(async () => { throw new TypeError('Network request failed'); });
+        await afficher();
+        expect(screen.getAllByText(/Impossible de se connecter au serveur/).length).toBeGreaterThan(0);
+    });
 
     it('garde les valeurs si une actualisation échoue, puis efface l’erreur', async () => {
         await afficher();
@@ -145,7 +163,15 @@ describe('actualisation', () => {
         expect(datesDemandees()).toHaveLength(1);
     });
 
-    test.todo('aucune requête quand l’application est en arrière-plan (m10 : AppState ignoré)');
+    it('ne demande rien en arrière-plan et actualise au retour', async () => {
+        const changer = ecouterEtat();
+        await afficher();
+        await changer('background');
+        await act(async () => { await jest.advanceTimersByTimeAsync(20 * 60000); });
+        expect(datesDemandees()).toHaveLength(1);
+        await changer('active');
+        expect(datesDemandees()).toHaveLength(2);
+    });
 });
 
 describe('changement de jour', () => {
@@ -197,13 +223,27 @@ describe('changement de jour', () => {
         expect(datesDemandees().every((d) => d === '2026-06-10')).toBe(true);
     });
 
-    test.todo('une réponse lente d’un ancien jour n’écrase pas le jour affiché (M2 : course entre requêtes)');
+    it('ignore la réponse lente d’un jour qui n’est plus affiché', async () => {
+        await afficher();
+        let liberer;
+        const attente = new Promise((r) => { liberer = r; });
+        fauxServeur(async (date) => { if (date === '2026-06-09') await attente; return parDate(date); });
+        await appuyer(screen.getByLabelText('Jour précédent'));
+        await appuyer(screen.getByLabelText('Jour précédent'));
+        await act(async () => { liberer(); });
+        await vider();
+        expect(screen.getAllByText('8,0°').length).toBeGreaterThan(0);
+        expect(screen.queryByText('9,0°')).toBeNull();
+    });
 });
 
 describe('mode 7 jours', () => {
     // Le cache des jours passés survit d'un test à l'autre : chaque test utilise son propre mois.
     let mois = 0;
-    const iso = (jour) => `2026-${String(mois + 1).padStart(2, '0')}-${String(jour).padStart(2, '0')}`;
+    const iso = (jour) => {
+        const d = new Date(2026, mois, jour);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
     const nomJour = (jour) => new Date(2026, mois, jour)
         .toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }).replace('.', '');
     beforeEach(() => {
@@ -283,6 +323,25 @@ describe('mode 7 jours', () => {
         expect(datesDemandees()).toEqual([iso(9)]);
     });
 
+    it('oublie les jours passés gardés en mémoire au retour au premier plan', async () => {
+        const changer = ecouterEtat();
+        await afficher();
+        await appuyer(screen.getByText('7 jours'));
+        await changer('background');
+        global.fetch.mockClear();
+        await changer('active');
+        expect([...new Set(datesDemandees())].sort()).toEqual([4, 5, 6, 7, 8, 9, 10].map(iso));
+    });
+
+    it('sur un jour passé, l’actualisation ne recharge pas la semaine', async () => {
+        const fetchWeek = jest.spyOn(api, 'fetchWeek');
+        await afficher();
+        await appuyer(screen.getByLabelText('Jour précédent'));
+        await appuyer(screen.getByText('7 jours'));
+        await attendre5min();
+        expect(fetchWeek).toHaveBeenCalledTimes(1);
+    });
+
     it('montre un indicateur au premier chargement, puis garde le graphique aux rechargements', async () => {
         await afficher();
         let liberer;
@@ -338,7 +397,13 @@ describe('pièce choisie et changement de jour', () => {
         expect(screen.getByText('58 %')).toBeTruthy();
     });
 
-    test.todo('reste sur « Chambre Est » quand elle change de position d’un jour à l’autre (C1 : l’id change, la 1re pièce s’affiche)');
+    it('reste sur « Chambre Est » quand elle change de position d’un jour à l’autre', async () => {
+        fauxServeur((d) => reponse(d === '2026-06-10' ? [capteur(), chambre()] : [chambre(), capteur()]));
+        await afficher();
+        await appuyer(dansLaBarre('Chambre Est'));
+        await appuyer(screen.getByLabelText('Jour précédent'));
+        titreEst('Chambre Est');
+    });
 });
 
 describe('alerte de données anciennes (dernière mesure à 14:30)', () => {
@@ -391,6 +456,17 @@ describe('cadran', () => {
         await appuyer(dansLaBarre('Dehors'));
         expect(part()).toBeCloseTo(attendu);
         expect(arcs()).toHaveLength(attendu === 0 ? 1 : 2);
+    });
+});
+
+describe('garde-fous d’affichage', () => {
+    it('montre un écran de reprise au lieu de planter', async () => {
+        const fmt = jest.spyOn(Date.prototype, 'toLocaleTimeString').mockImplementation(() => { throw new Error('cassé'); });
+        await afficher();
+        expect(screen.getByText('Affichage impossible')).toBeTruthy();
+        fmt.mockRestore();
+        await appuyer(screen.getByText('Réessayer'));
+        titreEst('Salon');
     });
 });
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { fr } from '../utils/weather';
+import { bornes, fr } from '../utils/weather';
 import type { Colors, HistoryPoint } from '../types';
 
 const ARC = 'M 45.6 154.4 A 77 77 0 1 1 154.4 154.4';
@@ -9,6 +9,7 @@ const ARC_LEN = 77 * 1.5 * Math.PI;
 
 export default function Dial({ value, range, history, colors }: { value: number | null; range: { min: number; max: number }; history: HistoryPoint[]; colors: Colors }) {
     const temps = history.map((h) => h.temperature).filter((t): t is number => t != null);
+    const { min, max } = bornes(temps);
     const pct = value == null ? 0 : Math.max(0, Math.min(1, (value - range.min) / (range.max - range.min)));
     return (
         <View style={styles.dial}>
@@ -22,7 +23,7 @@ export default function Dial({ value, range, history, colors }: { value: number 
                 <Text maxFontSizeMultiplier={1} style={[styles.dialValue, { color: colors.temp }]}>{fr(value)}°</Text>
                 {temps.length > 0 && (
                     <Text maxFontSizeMultiplier={1} style={[styles.dialRange, { color: colors.muted }]}>
-                        min {fr(Math.min(...temps))}° · max {fr(Math.max(...temps))}°
+                        min {fr(min)}° · max {fr(max)}°
                     </Text>
                 )}
             </View>

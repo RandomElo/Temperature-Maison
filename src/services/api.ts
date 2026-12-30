@@ -1,32 +1,30 @@
-import * as Network from 'expo-network';
-import type { Capteur, Exterior, Mesure, Room, WeatherData, WeekDay } from '../types';
-
-export async function getURL() {
-
-    const LAN_URL = 'http://192.168.1.31:8116/api';
-    const TAILSCALE_URL = 'http://100.64.0.8:8116/api';
-    const LAN_IP_PREFIXES = ['192.168.1.'];
-    try {
-        const ip = await Network.getIpAddressAsync();
-
-        if (ip && LAN_IP_PREFIXES.some((prefix) => ip.startsWith(prefix))) {
-            return LAN_URL;
-        }
-    } catch (e) {
-        // En cas d'erreur, on retombe sur Tailscale par défaut
-    }
-    return TAILSCALE_URL;
-}
+import { API_URL } from '../config';
+import { idDepuisNom } from '../utils/pieces';
+import type { Capteur, Exterior, HistoryPoint, Mesure, Room, WeatherData, WeekDay } from '../types';
 
 type Point = { timestamp: string; heure: string; valeur: number };
 
-function convertirHistorique(histo: unknown): Point[] {
+// Une journée compte quelques centaines de points : au-delà, la réponse est anormale.
+const TIMEOUT_MS = 8000;
+const MAX_POINTS = 5000;
+const HEURE = /^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
+/** Nombre fini, ou null (null, chaîne vide, texte et booléens ne valent pas 0). */
+function num(v: unknown): number | null {
+    if ((typeof v !== 'number' && typeof v !== 'string') || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+}
+
+/** Points valides seulement, datés du jour demandé. */
+function convertirHistorique(histo: unknown, jour: Date): Point[] {
     if (!Array.isArray(histo)) return [];
-    return (histo as Mesure[]).map((pt) => ({
-        timestamp: heureVersDate(pt.heure as string).toISOString(),
-        heure: pt.heure as string,
-        valeur: Number(pt.valeur),
-    }));
+    return (histo.slice(-MAX_POINTS) as (Mesure | null)[]).flatMap((pt) => {
+        const heure = pt?.heure;
+        const valeur = num(pt?.valeur);
+        if (typeof heure !== 'string' || !HEURE.test(heure) || valeur == null) return [];
+        return [{ timestamp: heureVersDate(heure, jour).toISOString(), heure, valeur }];
+    });
 }
 
 function toISODate(d: Date) {
@@ -36,96 +34,105 @@ function toISODate(d: Date) {
     return `${y}-${m}-${day}`;
 }
 
-function heureVersDate(heure: string) {
+function heureVersDate(heure: string, jour: Date) {
     const [h, m, s] = heure.split(':').map(Number);
-    const d = new Date();
+    const d = new Date(jour);
     d.setHours(h, m, s || 0, 0);
     return d;
 }
 
-function mapApiResponse(json: unknown): WeatherData {
+const last = <T>(a: T[]): T | undefined => a[a.length - 1];
+
+/** Température et humidité réunies par heure de mesure (une heure peut être répétée). */
+function mergeHistory(temp: Point[], hum: Point[]): HistoryPoint[] {
+    const parHeure = new Map<string, number[]>();
+    hum.forEach((p) => {
+        const file = parHeure.get(p.heure);
+        if (file) file.push(p.valeur);
+        else parHeure.set(p.heure, [p.valeur]);
+    });
+    return temp.map((pt) => ({ timestamp: pt.timestamp, temperature: pt.valeur, humidity: parHeure.get(pt.heure)?.shift() ?? null }));
+}
+
+/** Dernière mesure, ou la moyenne du capteur sans historique. */
+function derniere(histo: Point[], moyenne: unknown): number | null {
+    const point = last(histo);
+    if (point) return point.valeur;
+    return num(moyenne);
+}
+
+function mapRoom(r: Capteur, i: number, jour: Date, pris: Set<string>): Room {
+    const temp = convertirHistorique(r.historiqueTemperature, jour);
+    const hum = convertirHistorique(r.historiqueHumidite, jour);
+    const nom = typeof r.nom === 'string' ? r.nom.trim().slice(0, 40) : '';
+    // Deux capteurs de même nom : « salon », puis « salon~2 ».
+    const base = nom ? idDepuisNom(nom) : 'piece-' + i;
+    let id = base;
+    for (let n = 2; pris.has(id); n++) id = `${base}~${n}`;
+    pris.add(id);
+    return {
+        id,
+        name: nom || 'Pièce ' + (i + 1),
+        current: {
+            temperature: derniere(temp, r.moyenneTemperature),
+            humidity: derniere(hum, r.moyenneHumidite),
+            timestamp: last(temp)?.timestamp ?? new Date().toISOString(),
+        },
+        pressure: derniere(convertirHistorique(r.historiquePression, jour), r.moyennePression),
+        history: mergeHistory(temp, hum),
+    };
+}
+
+// Les données extérieures sont répétées sur chaque capteur : on les lit sur le premier.
+function mapExterior(premier: Capteur, jour: Date): Exterior | null {
+    const temp = convertirHistorique(premier.historiqueTemperatureExterieur, jour);
+    const hum = convertirHistorique(premier.historiqueHumiditesExterieur, jour);
+    const history = mergeHistory(temp, hum);
+    if (history.length === 0) return null;
+    return {
+        current: {
+            temperature: last(temp)?.valeur ?? null,
+            humidity: last(hum)?.valeur ?? null,
+            timestamp: last(temp)?.timestamp ?? new Date().toISOString(),
+        },
+        history,
+    };
+}
+
+function mapApiResponse(json: unknown, jour: Date): WeatherData {
     const source = (json as { donneesRetour?: Capteur[] } | null)?.donneesRetour;
     if (!Array.isArray(source)) throw new Error('Format inattendu (donneesRetour manquant)');
 
-    const rooms: Room[] = source
-        .map((r, i) => {
-            const histTemp = convertirHistorique(r.historiqueTemperature);
-            const histHum = convertirHistorique(r.historiqueHumidite);
-            const histPress = convertirHistorique(r.historiquePression);
-
-            const lastTemp = histTemp[histTemp.length - 1];
-            const lastHum = histHum[histHum.length - 1];
-            const lastPress = histPress[histPress.length - 1];
-
-            const history = histTemp.map((pt, idx) => ({
-                timestamp: pt.timestamp,
-                temperature: pt.valeur,
-                humidity: histHum[idx] ? histHum[idx].valeur : null,
-            }));
-
-            return {
-                // ⚠️ id basé sur le nom faute de mieux : demande à ajouter
-                // "id: capteur.id" côté API pour un identifiant stable.
-                id: r.nom ? r.nom.toLowerCase().replace(/\s+/g, '-') + '-' + i : 'piece-' + i,
-                name: r.nom || 'Pièce ' + (i + 1),
-                current: {
-                    temperature: lastTemp ? lastTemp.valeur : (r.moyenneTemperature ? Number(r.moyenneTemperature) : null),
-                    humidity: lastHum ? lastHum.valeur : (r.moyenneHumidite ? Number(r.moyenneHumidite) : null),
-                    timestamp: lastTemp ? lastTemp.timestamp : new Date().toISOString(),
-                },
-                pressure: lastPress ? lastPress.valeur : (r.moyennePression ? Number(r.moyennePression) : null),
-                history: history.filter((h) => h.temperature != null || h.humidity != null),
-            };
-        })
+    const capteurs = source.filter((c): c is Capteur => c != null && typeof c === 'object');
+    const pris = new Set(['exterieur']);
+    const rooms = capteurs
+        .map((c, i) => mapRoom(c, i, jour, pris))
         .filter((r) => r.history.length > 0 && r.current.temperature != null);
-
-    // --- AJOUT : données extérieures ---
-    // Elles sont dupliquées sur chaque capteur côté API (même valeurs à chaque
-    // itération de la boucle du backend), donc on les lit sur le premier élément.
-    let exterior: Exterior | null = null;
-    const premier = source[0];
-    if (premier) {
-        const histTempExt = convertirHistorique(premier.historiqueTemperatureExterieur);
-        const histHumExt = convertirHistorique(premier.historiqueHumiditesExterieur);
-
-        const historyExt = histTempExt
-            .map((pt, idx) => ({
-                timestamp: pt.timestamp,
-                temperature: pt.valeur,
-                humidity: histHumExt[idx] ? histHumExt[idx].valeur : null,
-            }))
-            .filter((h) => h.temperature != null || h.humidity != null);
-
-        const lastTempExt = histTempExt[histTempExt.length - 1];
-        const lastHumExt = histHumExt[histHumExt.length - 1];
-
-        if (historyExt.length > 0) {
-            exterior = {
-                current: {
-                    temperature: lastTempExt ? lastTempExt.valeur : null,
-                    humidity: lastHumExt ? lastHumExt.valeur : null,
-                    timestamp: lastTempExt ? lastTempExt.timestamp : new Date().toISOString(),
-                },
-                history: historyExt,
-            };
-        }
-    }
-
-    return { rooms, exterior };
+    return { rooms, exterior: capteurs[0] ? mapExterior(capteurs[0], jour) : null };
 }
 
 export async function fetchData(date: Date): Promise<WeatherData> {
-    const url = await getURL();
-    const dateParam = toISODate(new Date(date));
-    const response = await fetch(`${url}?date=${dateParam}`);
-    if (!response.ok) {
-        throw new Error(`Erreur API: ${response.status}`);
+    const jour = new Date(date);
+    const dateParam = toISODate(jour);
+    // Sans réponse au bout de 8 s, la requête (lecture comprise) est abandonnée
+    const abandon = new AbortController();
+    const delai = setTimeout(() => abandon.abort(), TIMEOUT_MS);
+    try {
+        const response = await fetch(`${API_URL}?date=${dateParam}`, { signal: abandon.signal });
+        if (!response.ok) {
+            throw new Error(`Erreur API: ${response.status}`);
+        }
+        const json = await response.json();
+        return mapApiResponse(json, jour);
+    } finally {
+        clearTimeout(delai);
     }
-    const json = await response.json();
-    return mapApiResponse(json);
 }
 // Les jours passés ne changent plus : on les garde en mémoire.
 const cacheJours = new Map<string, WeatherData>();
+
+/** Oublie les jours passés : ils seront redemandés. */
+export const viderCache = () => cacheJours.clear();
 
 // Données des 7 derniers jours se terminant à `endDate` (du plus ancien au plus récent).
 // Un jour en échec vaut null.

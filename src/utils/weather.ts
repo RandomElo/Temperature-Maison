@@ -22,9 +22,15 @@ export function weekSeries(week: WeekDay[] | null, room: Place | undefined): Day
     return week.map(({ date, data }) => {
         let history: HistoryPoint[] = [];
         if (data) {
-            const src = room.id === 'exterieur' ? data.exterior : data.rooms.find((r) => r.name === room.name);
+            const src = room.id === 'exterieur' ? data.exterior : data.rooms.find((r) => r.id === room.id);
             history = src ? src.history : [];
         }
         return { date, values: hourlyMeans(history) };
     });
 }
+
+/** Minimum et maximum sans étaler le tableau en arguments (limite de la pile). */
+export const bornes = (valeurs: number[]) => valeurs.reduce(
+    (b, v) => ({ min: v < b.min ? v : b.min, max: v > b.max ? v : b.max }),
+    { min: Infinity, max: -Infinity },
+);

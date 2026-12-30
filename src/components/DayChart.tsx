@@ -3,6 +3,7 @@ import { View, Text } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Line, Path, Text as SvgText } from 'react-native-svg';
 import { GestureDetector } from 'react-native-gesture-handler';
 
+import { bornes } from '../utils/weather';
 import useScrub from '../hooks/useScrub';
 import type { Colors, HistoryPoint } from '../types';
 
@@ -51,7 +52,7 @@ export default function DayChart({ history, field, unit, color, width, colors }:
     const { points, ticks } = useMemo(() => {
         const data = history.filter((h) => h[field] != null);
         const values = data.map((h) => h[field] as number);
-        const min = Math.min(...values), max = Math.max(...values);
+        const { min, max } = bornes(values);
         const y = (v: number) => PAD_T + (HEIGHT - PAD_T - PAD_B) * (1 - (v - min) / (max - min || 1));
         return {
             points: data.map((h) => {

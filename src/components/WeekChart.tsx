@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { View, Text } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
+import { bornes } from '../utils/weather';
 import useScrub from '../hooks/useScrub';
 import Svg, { Line, Path, Text as SvgText } from 'react-native-svg';
 import type { Colors, DaySeries } from '../types';
@@ -18,8 +19,9 @@ function dayLabel(d: Date) {
 function drawCurves(series: DaySeries[], width: number, colors: Colors) {
     const all = series.flatMap((s) => s.values).filter((v): v is number => v != null);
     if (all.length === 0) return null;
-    const yMin = Math.floor(Math.min(...all) - 0.5);
-    const yMax = Math.ceil(Math.max(...all) + 0.5);
+    const { min, max } = bornes(all);
+    const yMin = Math.floor(min - 0.5);
+    const yMax = Math.ceil(max + 0.5);
     const plotW = width - PAD_L - PAD_R;
     const plotH = HEIGHT - PAD_T - PAD_B;
     const x = (h: number) => PAD_L + (h * plotW) / 23;

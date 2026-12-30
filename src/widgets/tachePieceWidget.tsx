@@ -3,11 +3,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { WidgetTaskHandlerProps } from 'react-native-android-widget';
 import { PieceWidget } from './PieceWidget';
 import { fetchData } from '../services/api';
-
-const CONFIG_KEY = (widgetId: number) => `widget:${widgetId}:roomId`;
+import { cleRoom } from './stockage';
+import { trouverPiece } from '../utils/pieces';
 
 async function renderForRoom(props: WidgetTaskHandlerProps, widgetId: number) {
-    const roomId = await AsyncStorage.getItem(CONFIG_KEY(widgetId));
+    const roomId = await AsyncStorage.getItem(cleRoom(widgetId));
 
     if (!roomId) {
         props.renderWidget(
@@ -18,7 +18,7 @@ async function renderForRoom(props: WidgetTaskHandlerProps, widgetId: number) {
 
     try {
         const { rooms } = await fetchData(new Date());
-        const room = rooms.find((r) => r.id === roomId);
+        const room = trouverPiece(rooms, roomId);
 
         if (!room) {
             props.renderWidget(
@@ -26,6 +26,9 @@ async function renderForRoom(props: WidgetTaskHandlerProps, widgetId: number) {
             );
             return;
         }
+
+        // Ancien identifiant converti une fois pour toutes
+        if (room.id !== roomId) await AsyncStorage.setItem(cleRoom(widgetId), room.id);
 
         props.renderWidget(
             <PieceWidget
@@ -55,7 +58,7 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
         }
 
         case 'WIDGET_DELETED': {
-            await AsyncStorage.removeItem(CONFIG_KEY(widgetId));
+            await AsyncStorage.removeItem(cleRoom(widgetId));
             break;
         }
 

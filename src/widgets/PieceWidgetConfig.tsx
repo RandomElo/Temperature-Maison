@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { FlatList, Pressable, Text, View, ActivityIndicator, ScrollView } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PieceWidget } from './PieceWidget';
+import { cleRoom } from './stockage';
 import { fetchData } from '../services/api';
 import type { WidgetConfigurationScreenProps } from 'react-native-android-widget';
 import type { Room } from '../types';
@@ -30,7 +31,7 @@ export function WidgetConfigScreen({ widgetInfo, setResult, renderWidget }: Widg
     const selectRoom = async (room: Room) => {
         log('PRESS sur ' + room.name);
         try {
-            await AsyncStorage.setItem(`widget:${widgetInfo.widgetId}:roomId`, room.id);
+            await AsyncStorage.setItem(cleRoom(widgetInfo.widgetId), room.id);
             log('AsyncStorage OK');
 
             renderWidget(
