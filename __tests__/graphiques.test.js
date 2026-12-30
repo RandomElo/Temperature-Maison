@@ -1,10 +1,10 @@
 import React from 'react';
 import { render, screen, renderHook, act } from '@testing-library/react-native';
 import { Path, Text as SvgText } from 'react-native-svg';
-import DayChart from '../DayChart.js';
-import WeekChart from '../WeekChart.js';
-import Skeleton from '../Skeleton.js';
-import useScrub from '../useScrub.js';
+import DayChart from '../src/components/DayChart';
+import WeekChart from '../src/components/WeekChart';
+import Skeleton from '../src/components/Skeleton';
+import useScrub from '../src/hooks/useScrub';
 
 const colors = { line: '#111', muted: '#222', ink: '#333', surface: '#fff', surface2: '#eee' };
 const point = (h, temperature) => ({ timestamp: new Date(2026, 5, 10, h).toISOString(), temperature, humidity: null });

@@ -1,9 +1,9 @@
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { widgetTaskHandler } from '../widgets/tachePieceWidget.js';
-import { PieceWidget } from '../widgets/PieceWidget.js';
-import { WidgetConfigScreen } from '../widgets/PieceWidgetConfig.js';
+import { widgetTaskHandler } from '../src/widgets/tachePieceWidget';
+import { PieceWidget } from '../src/widgets/PieceWidget';
+import { WidgetConfigScreen } from '../src/widgets/PieceWidgetConfig';
 import { capteur, reponse, reponseHttp, fauxServeur } from '../test/fixtures';
 
 const cle = (id) => `widget:${id}:roomId`;

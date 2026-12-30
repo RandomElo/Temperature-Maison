@@ -5,7 +5,6 @@
         "version": "1.0.0",
         "orientation": "portrait",
         "icon": "./assets/nuageux.png",
-        "scheme": "bienfaisance",
         "userInterfaceStyle": "automatic",
         "platforms": ["android"],
         "android": {
@@ -53,11 +52,9 @@
             "@react-native-community/datetimepicker"
         ],
         "experiments": {
-            "typedRoutes": true,
             "reactCompiler": true
         },
         "extra": {
-            "router": {},
             "eas": {
                 "projectId": "e15470f4-3a12-44d5-ba89-55d9055ea952"
             }

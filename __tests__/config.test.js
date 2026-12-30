@@ -2,14 +2,14 @@
 jest.mock('expo', () => ({ registerRootComponent: jest.fn() }));
 
 it('index.ts enregistre l’application, le handler et l’écran de configuration', () => {
-    require('../index.ts');
+    require('../index');
     const { registerRootComponent } = require('expo');
-    const App = require('../App.js').default;
-    const { widgetTaskHandler } = require('../widgets/tachePieceWidget.js');
+    const App = require('../App').default;
+    const { widgetTaskHandler } = require('../src/widgets/tachePieceWidget');
     const lib = require('react-native-android-widget');
     expect(registerRootComponent).toHaveBeenCalledWith(App);
     expect(lib.registerWidgetTaskHandler).toHaveBeenLastCalledWith(widgetTaskHandler);
-    expect(lib.registerWidgetConfigurationScreen).toHaveBeenCalledWith(require('../widgets/PieceWidgetConfig.js').WidgetConfigScreen);
+    expect(lib.registerWidgetConfigurationScreen).toHaveBeenCalledWith(require('../src/widgets/PieceWidgetConfig').WidgetConfigScreen);
 });
 
 describe('configuration de l’application', () => {

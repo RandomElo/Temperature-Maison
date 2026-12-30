@@ -1,5 +1,5 @@
 import * as Network from 'expo-network';
-import { getURL, fetchData } from '../api.js';
+import { getURL, fetchData } from '../src/services/api';
 import { fauxServeur } from '../test/fixtures';
 
 // Adresse factice qui déclenche la détection du réseau local.

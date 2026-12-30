@@ -6,7 +6,7 @@ const AUJOURDHUI = new Date(2026, 5, 10, 0, 0);
 beforeEach(() => {
     jest.useFakeTimers().setSystemTime(new Date(2026, 5, 10, 15, 0));
     // Nouveau module à chaque test : le cache des jours passés repart vide.
-    jest.isolateModules(() => { ({ fetchWeek } = require('../api.js')); });
+    jest.isolateModules(() => { ({ fetchWeek } = require('../src/services/api')); });
     fauxServeur();
 });
 afterEach(() => jest.useRealTimers());

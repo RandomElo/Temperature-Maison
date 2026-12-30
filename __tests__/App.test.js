@@ -3,8 +3,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import { ActivityIndicator } from 'react-native';
 import useColorScheme from 'react-native/Libraries/Utilities/useColorScheme';
 import { Path } from 'react-native-svg';
-import App from '../App.js';
-import DayChart from '../DayChart.js';
+import App from '../App';
+import DayChart from '../src/components/DayChart';
 import { capteur, chambre, reponse, serie, fauxServeur, reponseHttp, datesDemandees } from '../test/fixtures';
 
 const MAINTENANT = new Date(2026, 5, 10, 14, 40);

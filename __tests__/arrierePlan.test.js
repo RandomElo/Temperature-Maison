@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as TaskManager from 'expo-task-manager';
 import * as BackgroundTask from 'expo-background-task';
 import { requestWidgetUpdate } from 'react-native-android-widget';
-import { registerBackgroundRefresh } from '../widgets/raffrechissementArrierePlan.js';
+import { registerBackgroundRefresh } from '../src/widgets/rafraichissementArrierePlan';
 
 // ATTENTION : ces tests ne prouvent PAS que le widget se rafraîchit en arrière-plan.
 // Le fichier testé est du code mort (M3) : jamais importé par l'application, et

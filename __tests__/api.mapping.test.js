@@ -1,4 +1,4 @@
-import { fetchData } from '../api.js';
+import { fetchData } from '../src/services/api';
 import { capteur, chambre, reponse, reponseHttp, serie, fauxServeur } from '../test/fixtures';
 
 const charger = async (json, date = new Date()) => {
