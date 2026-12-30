@@ -270,7 +270,7 @@ export default function App() {
                         <View style={styles.headerText}>
                             <View style={styles.titleRow}>
                                 <Text style={[styles.h1, { color: colors.ink }]}>{selectedRoom ? selectedRoom.name : 'Station météo'}</Text>
-                                {stale && <View style={[styles.dot, { backgroundColor: colors.warn }]} />}
+                                {stale && <View accessibilityLabel="Données anciennes" style={[styles.dot, { backgroundColor: colors.warn }]} />}
                             </View>
                             <Text style={{ color: colors.muted, fontSize: 12 }}>
                                 {errorMsg

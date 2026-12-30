@@ -1,0 +1,5 @@
+{
+  // Exclut src/ (template Expo jamais chargé, sans alias « @/ » : il ne compile pas).
+  "extends": "./tsconfig.json",
+  "include": ["index.ts"]
+}
