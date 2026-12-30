@@ -1,72 +1,35 @@
-// widget-task-handler.ts
+// Dessine le widget à la demande d'Android (pose, mise à jour, redimensionnement, clic).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { WidgetTaskHandlerProps } from 'react-native-android-widget';
-import { PieceWidget } from './PieceWidget';
-import { fetchData } from '../services/api';
-import { cleRoom } from './stockage';
-import { trouverPiece } from '../utils/pieces';
+import { dessiner, lireCache, mesuresWidget } from './rendu';
+import { cleCache, cleRoom } from './stockage';
 
-async function renderForRoom(props: WidgetTaskHandlerProps, widgetId: number) {
-    const roomId = await AsyncStorage.getItem(cleRoom(widgetId));
-
-    if (!roomId) {
-        props.renderWidget(
-            <PieceWidget roomName="À configurer" temperature={null} humidity={null} />
-        );
-        return;
-    }
-
-    try {
-        const { rooms } = await fetchData(new Date());
-        const room = trouverPiece(rooms, roomId);
-
-        if (!room) {
-            props.renderWidget(
-                <PieceWidget roomName="Pièce introuvable" temperature={null} humidity={null} />
-            );
-            return;
-        }
-
-        // Ancien identifiant converti une fois pour toutes
-        if (room.id !== roomId) await AsyncStorage.setItem(cleRoom(widgetId), room.id);
-
-        props.renderWidget(
-            <PieceWidget
-                roomName={room.name}
-                temperature={room.current.temperature}
-                humidity={room.current.humidity}
-                lastUpdate={new Date()}
-            />
-        );
-    } catch (e) {
-        props.renderWidget(
-            <PieceWidget roomName="Erreur réseau" temperature={null} humidity={null} />
-        );
-    }
+async function afficher({ widgetInfo, renderWidget }: WidgetTaskHandlerProps) {
+    renderWidget(dessiner(await mesuresWidget(widgetInfo.widgetId), widgetInfo));
 }
 
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
-    const widgetInfo = props.widgetInfo;
-    const widgetId = widgetInfo.widgetId;
+    const { widgetId } = props.widgetInfo;
 
     switch (props.widgetAction) {
         case 'WIDGET_ADDED':
         case 'WIDGET_UPDATE':
-        case 'WIDGET_RESIZED': {
-            await renderForRoom(props, widgetId);
+        case 'WIDGET_RESIZED':
+            await afficher(props);
             break;
-        }
 
-        case 'WIDGET_DELETED': {
+        case 'WIDGET_DELETED':
             await AsyncStorage.removeItem(cleRoom(widgetId));
+            await AsyncStorage.removeItem(cleCache(widgetId));
             break;
-        }
 
-        case 'WIDGET_CLICK': {
+        case 'WIDGET_CLICK':
             if (props.clickAction === 'REFRESH') {
-                await renderForRoom(props, widgetId);
+                // Retour immédiat au toucher, avant la réponse du serveur
+                const cache = await lireCache(widgetId);
+                if (cache) props.renderWidget(dessiner({ ...cache, enCours: true }, props.widgetInfo));
+                await afficher(props);
             }
             break;
-        }
     }
 }

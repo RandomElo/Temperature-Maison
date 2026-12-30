@@ -2,9 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fr } from '../utils/weather';
-import type { Colors, Place } from '../types';
+import type { Colors, Room } from '../types';
 
-type Props = { places: Place[]; selectedId: string | undefined; onSelect: (id: string) => void; colors: Colors };
+type Props = { places: Room[]; selectedId: string | undefined; onSelect: (id: string) => void; colors: Colors };
 
 export default function RoomDock({ places, selectedId, onSelect, colors }: Props) {
     const { width: screenWidth } = useWindowDimensions();

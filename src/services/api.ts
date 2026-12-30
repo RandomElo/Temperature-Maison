@@ -153,6 +153,7 @@ export async function fetchWeek(endDate: Date): Promise<WeekDay[]> {
                 if (cle !== aujourdhui) cacheJours.set(cle, data);
                 return { date, data };
             } catch (e) {
+                console.warn(`Mesures du ${cle} indisponibles`, e);
                 return { date, data: null };
             }
         })

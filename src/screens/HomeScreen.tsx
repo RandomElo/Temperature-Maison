@@ -15,8 +15,8 @@ import useWeatherData from '../hooks/useWeatherData';
 import useWeek from '../hooks/useWeek';
 import { PALETTES } from '../theme/palettes';
 import { isSameDay, startOfDay } from '../utils/dates';
+import { avecDehors } from '../utils/pieces';
 import { fr } from '../utils/weather';
-import type { Place } from '../types';
 
 function fmtTime(d: Date) {
     return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -29,8 +29,8 @@ export default function HomeScreen() {
     const [selectedDate, setSelectedDate] = useState(startOfDay(new Date()));
     const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
     const [mode, setMode] = useState<Mode>('jour');
-    const { rooms, exterior, lastSync, errorMsg, loading, refresh } = useWeatherData(selectedDate);
-    const { week, weekLoading } = useWeek(mode === '7j', selectedDate, lastSync);
+    const { rooms, exterior, lastSync, errorMsg, loading, refresh, retours } = useWeatherData(selectedDate);
+    const { week, weekLoading } = useWeek(mode === '7j', selectedDate, lastSync, retours);
 
     // La première pièce reçue est choisie d'office
     useEffect(() => {
@@ -38,12 +38,7 @@ export default function HomeScreen() {
     }, [rooms]);
 
     const isToday = isSameDay(selectedDate, startOfDay(new Date()));
-    const places = useMemo<Place[]>(
-        () => (exterior
-            ? [...rooms, { id: 'exterieur', name: 'Dehors', current: exterior.current, history: exterior.history, pressure: null }]
-            : rooms),
-        [rooms, exterior],
-    );
+    const places = useMemo(() => avecDehors(rooms, exterior), [rooms, exterior]);
     const selectedRoom = places.find((r) => r.id === selectedRoomId) || places[0];
     const selectedId = selectedRoom && selectedRoom.id;
     const stale = isToday && selectedRoom && Date.now() - new Date(selectedRoom.current.timestamp).getTime() > STALE_AFTER_MS;

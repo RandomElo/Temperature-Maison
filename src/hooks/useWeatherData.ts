@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { API_URL } from '../config';
 import { REFRESH_MS } from '../constantes';
 import { fetchData, viderCache } from '../services/api';
+import { isSameDay } from '../utils/dates';
+import { actualiserWidgets } from '../widgets/rendu';
 import type { Exterior, Room } from '../types';
 
 const INJOIGNABLE = /ConnectException|fetch failed|Network request failed|timeout|abort/i;
@@ -13,6 +14,7 @@ export default function useWeatherData(selectedDate: Date) {
     const [lastSync, setLastSync] = useState<Date | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
+    const [retours, setRetours] = useState(0); // retours au premier plan
     // Numéro de la dernière requête : la réponse d'une plus ancienne est ignorée
     const requete = useRef(0);
 
@@ -26,12 +28,14 @@ export default function useWeatherData(selectedDate: Date) {
             setExterior(data.exterior);
             setLastSync(new Date());
             setErrorMsg(null);
+            // Les widgets reprennent les mesures du jour que l'application vient de recevoir
+            if (isSameDay(selectedDate, new Date())) actualiserWidgets(data).catch((e) => console.warn('Widgets non actualisés', e));
         } catch (e) {
             console.error(e);
             if (numero !== requete.current) return;
             const message = String((e as Error)?.message ?? e);
             if (INJOIGNABLE.test(message)) {
-                setErrorMsg('Impossible de se connecter au serveur ' + API_URL);
+                setErrorMsg('Impossible de se connecter au serveur');
             } else {
                 setErrorMsg('Échec de la récupération : ' + message);
             }
@@ -54,6 +58,7 @@ export default function useWeatherData(selectedDate: Date) {
             if (etat !== 'active') return arreter();
             // Une réponse fausse ou incomplète gardée en mémoire ne survit pas au retour
             viderCache();
+            setRetours((n) => n + 1);
             return demarrer();
         });
         return () => {
@@ -62,5 +67,5 @@ export default function useWeatherData(selectedDate: Date) {
         };
     }, [refresh]);
 
-    return { rooms, exterior, lastSync, errorMsg, loading, refresh };
+    return { rooms, exterior, lastSync, errorMsg, loading, refresh, retours };
 }

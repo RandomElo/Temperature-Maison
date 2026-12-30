@@ -12,10 +12,9 @@ jest.mock('@react-native-async-storage/async-storage', () => {
     };
 });
 
-jest.mock('expo-network', () => ({ getIpAddressAsync: jest.fn(async () => '203.0.113.7') }));
-
 jest.mock('react-native-android-widget', () => ({
     FlexWidget: 'FlexWidget',
+    SvgWidget: 'SvgWidget',
     TextWidget: 'TextWidget',
     registerWidgetTaskHandler: jest.fn(),
     registerWidgetConfigurationScreen: jest.fn(),
@@ -28,3 +27,10 @@ jest.mock('@react-native-community/datetimepicker', () => {
     const React = require('react');
     return { __esModule: true, default: (props) => React.createElement('DateTimePicker', props) };
 });
+
+jest.mock('expo-task-manager', () => ({ defineTask: jest.fn() }));
+
+jest.mock('expo-background-task', () => ({
+    registerTaskAsync: jest.fn(async () => {}),
+    BackgroundTaskResult: { Success: 'success', Failed: 'failed' },
+}));

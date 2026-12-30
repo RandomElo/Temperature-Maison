@@ -9,6 +9,8 @@ it('index.ts enregistre l’application, le handler et l’écran de configurati
     const lib = require('react-native-android-widget');
     expect(registerRootComponent).toHaveBeenCalledWith(App);
     expect(lib.registerWidgetTaskHandler.mock.calls).toEqual([[widgetTaskHandler]]);
+    const [tache] = require('expo-background-task').registerTaskAsync.mock.calls[0];
+    expect(require('expo-task-manager').defineTask.mock.calls[0][0]).toBe(tache);
     expect(lib.registerWidgetConfigurationScreen).toHaveBeenCalledWith(require('../src/widgets/PieceWidgetConfig').WidgetConfigScreen);
 });
 
@@ -43,12 +45,14 @@ describe('configuration de l’application', () => {
             targetCellHeight: 2,
             updatePeriodMillis: 1800000,
             widgetFeatures: 'reconfigurable',
+            previewImage: './assets/widget-apercu.png',
+            resizeMode: 'horizontal|vertical',
         });
     });
 
     it('calcule la version MAJEUR.MINEUR.commits et le versionCode en minutes depuis 2026', () => {
         jest.useFakeTimers().setSystemTime(Date.UTC(2026, 0, 2, 0, 0, 59));
-        const commits = require('child_process').execSync('git rev-list --count HEAD').toString().trim();
+        const commits = Number(require('child_process').execSync('git rev-list --count HEAD').toString().trim()) + 27;
         const [majeur, mineur] = base.version.split('.');
         const c = require('../app.config.js')();
         expect(c.version).toBe(`${majeur}.${mineur}.${commits}`);

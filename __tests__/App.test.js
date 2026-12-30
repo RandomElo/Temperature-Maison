@@ -125,6 +125,7 @@ describe('états', () => {
         global.fetch = jest.fn(async () => { throw new TypeError('fetch failed'); });
         await afficher();
         expect(screen.getAllByText(/Impossible de se connecter au serveur/).length).toBeGreaterThan(0);
+        expect(screen.queryByText(/https?:|\.home/)).toBeNull();
     });
 
     it('reconnaît « Network request failed » comme un serveur injoignable', async () => {
@@ -340,6 +341,17 @@ describe('mode 7 jours', () => {
         await appuyer(screen.getByText('7 jours'));
         await attendre5min();
         expect(fetchWeek).toHaveBeenCalledTimes(1);
+    });
+
+    it('au retour, recharge aussi la semaine d’un jour passé', async () => {
+        const changer = ecouterEtat();
+        await afficher();
+        await appuyer(screen.getByLabelText('Jour précédent'));
+        await appuyer(screen.getByText('7 jours'));
+        await changer('background');
+        global.fetch.mockClear();
+        await changer('active');
+        expect([...new Set(datesDemandees())].sort()).toEqual([3, 4, 5, 6, 7, 8, 9].map(iso));
     });
 
     it('montre un indicateur au premier chargement, puis garde le graphique aux rechargements', async () => {

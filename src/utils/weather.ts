@@ -1,4 +1,4 @@
-import type { DaySeries, HistoryPoint, Place, WeekDay } from '../types';
+import type { DaySeries, HistoryPoint, Room, WeekDay } from '../types';
 
 export function fr(v: number | null, decimals = 1) {
     return v == null ? '–' : v.toFixed(decimals).replace('.', ',');
@@ -17,7 +17,7 @@ export function hourlyMeans(history: HistoryPoint[]) {
 }
 
 // Une série par jour pour la pièce choisie
-export function weekSeries(week: WeekDay[] | null, room: Place | undefined): DaySeries[] {
+export function weekSeries(week: WeekDay[] | null, room: Room | undefined): DaySeries[] {
     if (!week || !room) return [];
     return week.map(({ date, data }) => {
         let history: HistoryPoint[] = [];

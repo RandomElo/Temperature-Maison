@@ -6,9 +6,6 @@ export type Exterior = { current: Current; history: HistoryPoint[] };
 
 export type Room = Exterior & { id: string; name: string; pressure: number | null };
 
-/** Une entrée de la barre du bas : une pièce ou « Dehors » (sans pression). */
-export type Place = Room;
-
 export type WeatherData = { rooms: Room[]; exterior: Exterior | null };
 
 export type WeekDay = { date: Date; data: WeatherData | null };

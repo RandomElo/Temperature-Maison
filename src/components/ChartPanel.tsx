@@ -4,12 +4,12 @@ import { CHART_SIDE_MARGIN } from '../constantes';
 import DayChart from './DayChart';
 import WeekChart from './WeekChart';
 import { weekSeries } from '../utils/weather';
-import type { Colors, Place, WeekDay } from '../types';
+import type { Colors, Room, WeekDay } from '../types';
 
 export type Mode = 'jour' | '7j';
 
 type Props = {
-    room: Place | undefined;
+    room: Room | undefined;
     date: Date;
     mode: Mode;
     onMode: (mode: Mode) => void;

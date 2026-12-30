@@ -2,45 +2,55 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as TaskManager from 'expo-task-manager';
 import * as BackgroundTask from 'expo-background-task';
 import { requestWidgetUpdate } from 'react-native-android-widget';
+import { fauxServeur, reponseHttp } from '../test/fixtures';
 import { registerBackgroundRefresh } from '../src/widgets/rafraichissementArrierePlan';
-
-// ATTENTION : ces tests ne prouvent PAS que le widget se rafraîchit en arrière-plan.
-// Le fichier testé est du code mort (M3) : jamais importé par l'application, et
-// expo-task-manager / expo-background-task ne sont pas installés (mocks virtuels).
-// Ils figent seulement sa logique, pour le moment où il sera branché (BF4).
-jest.mock('expo-task-manager', () => ({ defineTask: jest.fn() }), { virtual: true });
-jest.mock('expo-background-task', () => ({
-    registerTaskAsync: jest.fn(async () => {}),
-    BackgroundTaskResult: { Success: 'success', Failed: 'failed' },
-}), { virtual: true });
 
 const [nom, tache] = TaskManager.defineTask.mock.calls[0];
 
+// Comme la bibliothèque : un appel par widget posé, sans attendre les rendus.
+const poser = (...ids) => {
+    const rendus = [];
+    requestWidgetUpdate.mockImplementation(async ({ renderWidget }) => {
+        ids.forEach(async (widgetId) => rendus.push(await renderWidget({ widgetId, widgetName: 'PieceWidget', width: 160, height: 180 })));
+    });
+    return rendus;
+};
+
 beforeEach(() => {
-    requestWidgetUpdate.mockClear();
+    jest.clearAllMocks();
     AsyncStorage.__store.clear();
+    fauxServeur();
 });
 
-describe('logique isolée de la tâche non branchée', () => {
+describe('actualisation en arrière-plan', () => {
     it('définit la tâche et l’enregistre sous le même nom, toutes les 15 min', async () => {
         await registerBackgroundRefresh();
         expect(BackgroundTask.registerTaskAsync).toHaveBeenCalledWith(nom, { minimumInterval: 15 });
     });
 
-    it('demande la mise à jour de chaque widget configuré, et d’eux seuls', async () => {
-        await AsyncStorage.setItem('widget:3:roomId', 'salon-0');
-        await AsyncStorage.setItem('widget:8:roomId', 'chambre-est-1');
-        await AsyncStorage.setItem('autre:9:roomId', 'x');
-        await AsyncStorage.setItem('widget:10:theme', 'dark');
+    it('dessine chaque widget avec ses mesures, en une seule requête', async () => {
+        await AsyncStorage.setItem('widget:3:roomId', 'salon');
+        await AsyncStorage.setItem('widget:8:roomId', 'chambre-est');
+        const rendus = poser(3, 8);
         expect(await tache()).toBe('success');
-        expect(requestWidgetUpdate.mock.calls.map(([a]) => [a.widgetName, a.widgetId])).toEqual([['PieceWidget', 3], ['PieceWidget', 8]]);
+        expect(requestWidgetUpdate.mock.calls[0][0].widgetName).toBe('PieceWidget');
+        expect(rendus.map((r) => [r.light.props.roomName, r.light.props.temperature, r.dark.props.theme]))
+            .toEqual([['Salon', 22.9, 'dark'], ['Chambre Est', 18.5, 'dark']]);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('garde les dernières mesures quand le serveur ne répond plus', async () => {
+        await AsyncStorage.setItem('widget:3:roomId', 'salon');
+        poser(3);
+        await tache();
+        global.fetch = jest.fn(async () => reponseHttp({}, 500));
+        const rendus = poser(3);
+        await tache();
+        expect(rendus[0].light.props).toMatchObject({ roomName: 'Salon', temperature: 22.9, horsLigne: true });
     });
 
     it('réussit sans widget', async () => {
         expect(await tache()).toBe('success');
-        expect(requestWidgetUpdate).not.toHaveBeenCalled();
+        expect(global.fetch).not.toHaveBeenCalled();
     });
 });
-
-test.todo('la tâche dessine le widget avec les mesures (M3 : renderWidget renvoie null)');
-test.todo('la tâche est importée et enregistrée au démarrage (M3 : jamais branchée dans index.ts)');

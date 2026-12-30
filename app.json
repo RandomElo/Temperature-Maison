@@ -38,7 +38,9 @@
                             "targetCellHeight": 2,
                             "updatePeriodMillis": 1800000,
                             "widgetFeatures": "reconfigurable",
-                            "description": "Affiche la température et l'humidité d'une pièce"
+                            "previewImage": "./assets/widget-apercu.png",
+                            "resizeMode": "horizontal|vertical",
+                            "description": "Température, humidité et courbe du jour d'une pièce"
                         }
                     ]
                 }
